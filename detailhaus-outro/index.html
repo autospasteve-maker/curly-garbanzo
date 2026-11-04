@@ -1,0 +1,272 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>detailhaus outro</title>
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">
+{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}
+</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { TTFLoader } from 'three/addons/loaders/TTFLoader.js';
+import { Font } from 'three/addons/loaders/FontLoader.js';
+import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RectAreaLightUniformsLib } from 'three/addons/lights/RectAreaLightUniformsLib.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const W = 1080, H = 1920;
+const DURATION = 10;
+const GREEN = 0x078a1e;
+
+// ---------- helpers ----------
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
+const easeOutQuart = x => 1 - Math.pow(1 - x, 4);
+const easeInOutSine = x => -(Math.cos(Math.PI * x) - 1) / 2;
+const easeInOutCubic = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const prog = (t, start, dur) => clamp((t - start) / dur);
+const rad = THREE.MathUtils.degToRad;
+let seed = 7;
+const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+
+async function loadFont(url) {
+  const buf = await (await fetch(url)).arrayBuffer();
+  return new Font(new TTFLoader().parse(buf));
+}
+
+// ---------- renderer ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(1);
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+document.body.appendChild(renderer.domElement);
+RectAreaLightUniformsLib.init();
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x000000);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
+
+const camera = new THREE.PerspectiveCamera(28, W / H, 0.1, 200);
+
+// lights
+const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(0.5, 1.2, 4); scene.add(key);
+const fill = new THREE.DirectionalLight(0xffffff, 0.6); fill.position.set(-3, -1, 2); scene.add(fill);
+const rimG = new THREE.PointLight(GREEN, 18, 12, 1.5); rimG.position.set(3, 2, -2.5); scene.add(rimG);
+const sweep = new THREE.RectAreaLight(0xffffff, 0, 0.35, 6); sweep.position.set(-6, 0, 1.4); sweep.lookAt(-6, 0, 0); scene.add(sweep);
+
+// ---------- fonts & text ----------
+const [fBold, fItal, fReg] = await Promise.all([
+  loadFont('fonts/roboto-latin-700-normal.woff'),
+  loadFont('fonts/roboto-latin-700-italic.woff'),
+  loadFont('fonts/roboto-latin-400-normal.woff'),
+]);
+
+const advance = (font, ch, size) => font.data.glyphs[ch].ha * size / font.data.resolution;
+
+function makeMat(color, opts = {}) {
+  return new THREE.MeshPhysicalMaterial({
+    color, roughness: 0.22, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.06,
+    transparent: true, ...opts,
+  });
+}
+
+// builds meshes for each "piece" (char or word), centered on itself, returns final positions
+function buildPieces(font, pieces, size, depth, mat, penStart, bevel) {
+  const out = [];
+  let pen = penStart;
+  for (const p of pieces) {
+    if (p.trim() !== '') {
+      const geo = new TextGeometry(p, {
+        font, size, depth, curveSegments: 10,
+        bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel * 0.6, bevelSegments: 4,
+      });
+      geo.computeBoundingBox();
+      const c = new THREE.Vector3(); geo.boundingBox.getCenter(c);
+      geo.translate(-c.x, -c.y, -c.z);
+      const mesh = new THREE.Mesh(geo, mat.clone());
+      const final = new THREE.Vector3(pen + c.x, c.y, 0);
+      out.push({ mesh, final });
+    }
+    let w = 0; for (const ch of p) w += advance(font, ch, size);
+    pen += w;
+  }
+  return { out, end: pen };
+}
+
+const LOGO = 1.0;
+const logoGroup = new THREE.Group(); scene.add(logoGroup);
+const white = makeMat(0xffffff);
+const green = makeMat(GREEN, { roughness: 0.18, metalness: 0.15 });
+const a = buildPieces(fBold, [...'detail'], LOGO, 0.22, white, 0, 0.018);
+const b = buildPieces(fItal, [...'haus'], LOGO, 0.22, green, a.end - 0.01, 0.018);
+const logoWidth = b.end;
+const letters = [...a.out, ...b.out];
+letters.forEach(l => { l.final.x -= logoWidth / 2; logoGroup.add(l.mesh); });
+
+// subtext — sized/placed to match the reference frame (pixels measured from the still)
+const PX_LOGO_W = 680, PX_SUB_W = 617, PX_LOGO_BASE = 977, PX_SUB_BASE = 1045, PX_CENTER = 960;
+const ppw = PX_LOGO_W / logoWidth;               // pixels per world unit in final frame
+const SUB = 0.3;
+const gray = makeMat(0xd0d0d0, { roughness: 0.3 });
+const greenSub = makeMat(GREEN, { roughness: 0.18, metalness: 0.15 });
+// measure widths first
+const wOf = (font, s, size) => [...s].reduce((acc, ch) => acc + advance(font, ch, size), 0);
+const rawSubW = wOf(fReg, "CT's ", SUB) + wOf(fItal, 'premier', SUB) + wOf(fReg, ' Ceramic Coating Studio', SUB);
+const subSize = SUB * (PX_SUB_W / PX_LOGO_W) * logoWidth / rawSubW;
+const subW = rawSubW * subSize / SUB;
+const s1 = buildPieces(fReg, ["CT's", ' '], subSize, 0.05, gray, -subW / 2, 0.006);
+const s2 = buildPieces(fItal, ['premier'], subSize, 0.05, greenSub, s1.end, 0.006);
+const s3 = buildPieces(fReg, [' ', 'Ceramic', ' ', 'Coating', ' ', 'Studio'], subSize, 0.05, gray, s2.end, 0.006);
+const subBaseY = -(PX_SUB_BASE - PX_LOGO_BASE) / ppw;
+const words = [...s1.out, ...s2.out, ...s3.out];
+words.forEach(w => { w.final.y += subBaseY; logoGroup.add(w.mesh); });
+const premierIdx = s1.out.length;
+
+// camera framing for the final lockup (matches the still)
+const targetY = (PX_LOGO_BASE - PX_CENTER) / ppw;
+const visW = W / ppw;
+const finalDist = (visW / camera.aspect) / 2 / Math.tan(rad(camera.fov / 2)) + 0.11; // +front-face depth offset
+const target = new THREE.Vector3(0, targetY, 0);
+
+// ---------- atmosphere ----------
+function radialTex(inner, outer) {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'); const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gr.addColorStop(0, inner); gr.addColorStop(1, outer); g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const glow = new THREE.Sprite(new THREE.SpriteMaterial({
+  map: radialTex('rgba(20,170,50,1)', 'rgba(0,0,0,0)'), blending: THREE.AdditiveBlending,
+  transparent: true, depthWrite: false, opacity: 0,
+}));
+glow.scale.set(9, 5, 1); glow.position.set(0, 0.2, -2.5); scene.add(glow);
+
+const N = 260;
+const pPos = new Float32Array(N * 3), pBase = [];
+for (let i = 0; i < N; i++) pBase.push({ x: (rand() - .5) * 14, y: (rand() - .5) * 16, z: -9 + rand() * 9, s: 0.2 + rand() * 0.6, ph: rand() * 6.28 });
+const pGeo = new THREE.BufferGeometry(); pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
+const dust = new THREE.Points(pGeo, new THREE.PointsMaterial({
+  size: 0.045, map: radialTex('rgba(255,255,255,1)', 'rgba(255,255,255,0)'), color: 0x9fe6ac,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0,
+}));
+scene.add(dust);
+
+// ---------- post ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.2, 0.35, 0.97);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ---------- camera path (hermite over keys) ----------
+const camKeys = [ // t, yaw, pitch, dist multiplier
+  [0.0, -42, 16, 0.58],
+  [3.6, -15, 7, 0.82],
+  [6.6, 17, -5, 0.93],
+  [8.8, 0, 0, 1.0],
+];
+function camAt(t) {
+  t = clamp(t, 0, camKeys[camKeys.length - 1][0]);
+  let i = 0; while (i < camKeys.length - 2 && t > camKeys[i + 1][0]) i++;
+  const k0 = camKeys[i], k1 = camKeys[i + 1], dt = k1[0] - k0[0];
+  const tan = (j, c) => {
+    if (j === camKeys.length - 1) return 0;
+    if (j === 0) return (camKeys[1][c] - camKeys[0][c]) / camKeys[1][0];
+    return (camKeys[j + 1][c] - camKeys[j - 1][c]) / (camKeys[j + 1][0] - camKeys[j - 1][0]);
+  };
+  const u = (t - k0[0]) / dt, u2 = u * u, u3 = u2 * u;
+  const h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2;
+  return [1, 2, 3].map(c => h00 * k0[c] + h10 * dt * tan(i, c) + h01 * k1[c] + h11 * dt * tan(i + 1, c));
+}
+
+// ---------- frame ----------
+const tmpE = new THREE.Euler();
+function renderAt(t) {
+  // camera — 3 movements flowing into one another, settling front-on
+  const [yaw, pitch, dm] = camAt(t);
+  const d = finalDist * dm;
+  camera.position.set(
+    target.x + d * Math.sin(rad(yaw)) * Math.cos(rad(pitch)),
+    target.y + d * Math.sin(rad(pitch)),
+    target.z + d * Math.cos(rad(yaw)) * Math.cos(rad(pitch)));
+  const roll = rad(-4) * (1 - easeInOutSine(prog(t, 0, 8.8)));
+  camera.up.set(Math.sin(roll), Math.cos(roll), 0);
+  camera.lookAt(target);
+
+  // SECTION 1 — logo letters stream in along a flowing arc
+  letters.forEach((l, i) => {
+    const p = easeOutQuart(prog(t, -0.25 + i * 0.085, 2.0));
+    const q = 1 - p;
+    const side = i < 6 ? -1 : 1;
+    l.mesh.position.set(
+      l.final.x + q * (side * 2.6 + (i - 4.5) * 0.35),
+      l.final.y + q * (1.6 * Math.sin(i * 0.9 + 1)) + Math.sin(Math.PI * p) * 0.25,
+      l.final.z - q * 7.5);
+    l.mesh.rotation.set(q * 1.1 * side, q * -2.4 * side, q * 0.5 * Math.sin(i * 1.7));
+    l.mesh.scale.setScalar(lerp(0.6, 1, p));
+    l.mesh.material.opacity = clamp(p * 1.8);
+  });
+
+  // SECTION 2 — subtext flips up word by word
+  words.forEach((w, j) => {
+    const p = easeOutCubic(prog(t, 3.4 + j * 0.16, 1.5));
+    const q = 1 - p;
+    w.mesh.position.set(w.final.x + q * 0.25 * (j - 2), w.final.y - q * 0.55, w.final.z - q * 1.6);
+    w.mesh.rotation.set(q * -1.55, q * 0.35, 0);
+    let s = lerp(0.85, 1, p);
+    if (j === premierIdx) s *= 1 + 0.07 * Math.sin(Math.PI * prog(t, 4.6, 0.8));
+    w.mesh.scale.setScalar(s);
+    w.mesh.material.opacity = clamp(p * 1.6);
+  });
+
+  // whole-lockup float that settles to rest in SECTION 3
+  const settle = 1 - easeInOutCubic(prog(t, 5.8, 3.0));
+  logoGroup.rotation.set(Math.sin(t * 0.9) * 0.05 * settle, Math.sin(t * 0.6 + 1) * 0.08 * settle, 0);
+  logoGroup.position.y = Math.sin(t * 1.1) * 0.06 * settle;
+
+  // gloss sweeps (ceramic sheen) — one in section 2, one hero sweep in section 3
+  const sw1 = prog(t, 3.9, 1.6), sw2 = prog(t, 7.0, 1.7);
+  let sx = -8, si = 0;
+  if (sw1 > 0 && sw1 < 1) { sx = lerp(-5.5, 5.5, easeInOutSine(sw1)); si = 14 * Math.sin(Math.PI * sw1); }
+  if (sw2 > 0 && sw2 < 1) { sx = lerp(-5.5, 5.5, easeInOutSine(sw2)); si = 18 * Math.sin(Math.PI * sw2); }
+  sweep.position.set(sx, targetY, 1.3); sweep.lookAt(sx * 0.7, targetY, 0); sweep.rotation.z = 0.35;
+  sweep.intensity = si;
+
+  // atmosphere
+  rimG.intensity = 14 + 10 * Math.sin(Math.PI * prog(t, 6.5, 3.0));
+  glow.material.opacity = 0.07 * clamp(t / 2) + 0.07 * Math.sin(Math.PI * prog(t, 6.6, 3.2));
+  const dustA = clamp(t / 1.5) * (1 - 0.6 * prog(t, 7.5, 2.0));
+  dust.material.opacity = 0.55 * dustA;
+  for (let i = 0; i < N; i++) {
+    const b0 = pBase[i];
+    pPos[i * 3] = b0.x + Math.sin(t * 0.3 * b0.s + b0.ph) * 0.4;
+    pPos[i * 3 + 1] = b0.y + t * 0.18 * b0.s;
+    pPos[i * 3 + 2] = b0.z + Math.cos(t * 0.25 + b0.ph) * 0.3;
+  }
+  pGeo.attributes.position.needsUpdate = true;
+
+  // fade out the last half second
+  renderer.toneMappingExposure = 1.0 * (1 - easeInOutSine(prog(t, DURATION - 0.55, 0.55)));
+  bloom.strength = 0.2 + 0.15 * Math.sin(Math.PI * clamp(sw2));
+
+  composer.render();
+}
+
+window.renderAt = renderAt;
+window.DURATION = DURATION;
+renderAt(9.2);
+window.ready = true;
+</script>
+</body>
+</html>
