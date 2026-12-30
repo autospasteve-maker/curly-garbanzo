@@ -9,13 +9,17 @@ def project(cam,p):
     e,g,lens=[np.array(x,float) for x in cam]; d=g-e; d/=np.linalg.norm(d); r=np.cross(d,[0,0,1]); r/=np.linalg.norm(r); u=np.cross(r,d); q=np.array(p,float)-e; z=q@d
     if z<.05: return None
     k=lens/36*W/z; return (W/2+k*(q@r),H/2-k*(q@u))
-def compose(raw,mask,o,caption,base=None):
+def grade(raw,mask,o):
+    """Dim everything except the highlighted parts and outline those."""
     img=raw.convert('RGB').resize((W,H),Image.LANCZOS) if raw.size!=(W,H) else raw.convert('RGB')
     if o['dim']>.02:
         m=mask.convert('L').resize((W,H)); a=np.asarray(img,np.float32); k=np.asarray(m,np.float32)[...,None]/255; d=o['dim']
         g=a.mean(-1,keepdims=True); dim=(a*.6+g*.4)*.74+18; w=(1-np.minimum(k/max(d,.01),1))*d; a=a*(1-w)+dim*w
         img=Image.fromarray(a.clip(0,255).astype(np.uint8)); e=m.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(1)); ea=np.clip(np.asarray(e,np.float32)-np.asarray(m,np.float32),0,255)
         img.paste(Image.new('RGB',(W,H),(255,140,40)),(0,0),Image.fromarray(ea.astype(np.uint8)))
+    return img
+def compose(raw,mask,o,caption,base=None):
+    img=grade(raw,mask,o)
     if base is not None: img=Image.blend(base[0],img,base[1])
     ov=Image.new('RGBA',(W,H),(0,0,0,0)); D=ImageDraw.Draw(ov); A=lambda c,a:(*c,int(255*a)); cam=o['cam']
     for l in o['lines']:
