@@ -38,7 +38,7 @@ def mat(name,col,rough=.5,metal=0,kind=None,coat=0):
             e[0].position=.33; e[1].position=.6; e[0].color=(*(c*.5),1); e[1].color=(*(c*1.08),1); bp.inputs['Strength'].default_value=.55 if kind=='block' else .3; bp.inputs['Distance'].default_value=.06
     return m
 def materials():
-    mat('block',(.40,.40,.39),.95,kind='block'); mat('cut',(.60,.585,.55),.95,kind='cut'); mat('mortar',(.55,.54,.51),.95,kind='cut')
+    mat('block',(.40,.40,.39),.95,kind='block'); mat('chip',(.13,.125,.12),1,kind='cut'); mat('cut',(.60,.585,.55),.95,kind='cut'); mat('mortar',(.55,.54,.51),.95,kind='cut')
     mat('wood',(.72,.49,.27),.6,kind='wood'); mat('woodcut',(.80,.60,.37),.7,kind='wood'); mat('bench',(.50,.52,.54),.75)
     mat('zinc',(.80,.81,.83),.4,.85); mat('steel',(.36,.38,.41),.38,1); mat('green',(.01,.27,.06),.28,0,coat=.5)
     mat('strap',(.88,.88,.84),.4); mat('cap',(.05,.22,.62),.35); mat('dark',(.035,.037,.042),.45); mat('drill',(.03,.20,.30),.38)
@@ -173,7 +173,12 @@ def build():
             x+=16
     rest=join(other,'wallrest')
     for c,rd,s in CHIPS: rest=boolean(rest,blob(c,rd,s,'cut'))
-    L.wall_rest=rest; L.mortar=mortar(X0,X1,rows)
+    chip=join(other,'wallchip')                            # open chips, darker broken face (step 2 only)
+    for c,rd,q in CHIPS: chip=boolean(chip,blob(c,rd,q,'chip'))
+    for w in(chip,rest):                                   # flat wall faces: no smooth shading bleeding out of the chips
+        for p in w.polygons:
+            if p.normal.y<-.9999 and abs(p.center.y)<.001: p.use_smooth=False
+    rest.name='wallflat'; chip.name='wallchipflat'; L.wall_chip=chip; L.wall_rest=rest; L.mortar=mortar(X0,X1,rows)
     L.blk=[block(0,0),block(16,0),block(32,0)]
     keep=box((4,-50,-300),(300,50,300),'cut')               # removes x>4 for the cutaway
     L.cut_rest=boolean(rest,keep); L.cut_mortar=boolean(L.mortar,box((4,-50,-300),(300,50,300),'mortar')); L.cut_blk=boolean(L.blk[0],keep)

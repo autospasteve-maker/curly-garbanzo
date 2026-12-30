@@ -19,7 +19,7 @@ class Anim:
         for c in cues['cues']: st.setdefault(c['step'],c['start']-.45)
         st[1]=0; s.steps=st
         C=s.C
-        s.shots=[(0,s.s1a),(C['1d'][0]-.5,s.s1b),(C['1h'][0]-.3,s.s1c),(st[2],s.s2),(st[3],s.s3),(st[4],s.s4),(st[5],s.s5),(st[6],s.s6a),(C['6b'][0]-.35,s.s6b),(C['6d'][0]-.5,s.s6d),
+        s.shots=[(0,s.s0),(C['1b'][0]-.45,s.s1a),(C['1d'][0]-.5,s.s1b),(C['1h'][0]-.3,s.s1c),(st[2],s.s2),(st[3],s.s3),(st[4],s.s4),(st[5],s.s5),(st[6],s.s6a),(C['6b'][0]-.35,s.s6b),(C['6d'][0]-.5,s.s6d),
                  (st[7],s.s7),(C['7d'][0]-.4,s.s7d),(st[8],s.s8a),(C['8b'][0]-.35,s.s8b),(C['8c'][0]-.5,s.s8c),(st[9],s.s9a),(C['9b'][0]-.45,s.s9b),(C['9d'][0]-.6,s.s9d)]
     # ---- plumbing
     def show(s,key,me,mtx=None,hl=0):
@@ -48,7 +48,7 @@ class Anim:
         if risers:
             for x in(-16,-6,6,16): s.show(f'riser{x}',s.L.riser,T(x,0,0))
     def wall(s,holes={},patched=True,caps=(),dust=()):
-        s.show('rest',s.L.wall_rest); s.show('mortar',s.L.mortar)
+        s.show('rest',s.L.wall_rest if patched else s.L.wall_chip); s.show('mortar',s.L.mortar)
         for b in range(3): s.show(f'blk{b}',s.L.wallblk(b,{i:d for i,d in holes.items() if int(TOG[i][0]//16)==b}))
         if patched:
             for k,p in enumerate(s.L.patchdry): s.show(f'patch{k}',p)
@@ -83,6 +83,9 @@ class Anim:
             s.show(f'nut{i}',L.nut,T(5.5+i*1.4,-9.3-26*sl('1f',1.2+i*.1),0)@R(-90,'X'),g('bolt'))
         for i in range(10): s.show(f'w{i}',L.washer,T(13+(i%5)*1.7,-6-1.9*(i//5)-26*sl('1g',i*.05,.6),0)@R(-90,'X'),g('wash'))
         s.show('glasses',L.glasses,T(19,-17-26*sl('1h',.1),0),g('safe')); s.show('mask',L.mask,T(29,-11-26*sl('1h',.8),0),g('safe'))
+    def s0(s,t):
+        """opening line: the finished job"""
+        s.done(); s.cam((8,-60,15),(24,-8,-3.5),36)
     def s1a(s,t):
         C=s.C; b=pulse(t,C['1b'][0],C['1b'][1]+.3); r=pulse(t,C['1c'][0],C['1c'][1]+.4)
         s.lay(t,dict(board=b,rim=r)); s.cam((0,-52,48),(0,10,0),36)
