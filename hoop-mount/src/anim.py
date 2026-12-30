@@ -222,8 +222,8 @@ class Anim:
         y1=mix(-1.2,2.3,E(t,p0+.5,p1+.3)); y1=mix(y1,-6.5,E(t,p1+.4,h0+.1)); y2=mix(-6.5,-.05,E(t,h0+.15,h0+.8)); y2=mix(y2,1.1,E(t,h0+.8,c0+.3)); y2=mix(y2,2.6,E(t,c0+.6,c0+1.5)); y2=mix(y2,-8,E(t,c1+.1,c1+.9))
         dp=0 if t<p0+.5 else 9.0 if t>p1+.3 else round(max(0,y1),2); dh=0 if t<h0+.8 else 9.0 if t>c0+1.5 else round(max(0,y2),2)
         H=[]
-        if dp>.02: H.append((0,.25,min(dp,2)))
-        if dh>.02: H.append((0,.5,min(dh,2)))
+        if dp>.02: H.append((0,.25,dp if dp<2 else 2))
+        if dh>.02: H.append((0,.5,dh if dh<2 else 2))
         s.cutwall(tuple(H)); first=t<h0+.1; y=y1 if first else y2; s.drill((4,y,1.5),M(),L.bit14 if first else L.bit12,t*1300%360,0)
         if t>=p0+.8:                         # crumbs fall in the core and outside
             for k in range(12):
