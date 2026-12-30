@@ -8,6 +8,7 @@ FPS=30; os.makedirs(out,exist_ok=True)
 bpy.ops.wm.read_factory_settings(use_empty=True); sc=bpy.context.scene
 def setup():
     sc.render.engine='BLENDER_EEVEE'; e=sc.eevee; e.use_raytracing=False; e.use_fast_gi=False; e.shadow_ray_count=1; e.shadow_step_count=4; e.use_shadows=True
+    if os.environ.get('DRAFT'): e.shadow_resolution_scale=.25
     r=sc.render; r.resolution_x,r.resolution_y,r.resolution_percentage=1920,1080,SC; r.use_persistent_data=True; r.film_transparent=False
     r.image_settings.media_type='MULTI_LAYER_IMAGE'; r.image_settings.file_format='OPEN_EXR_MULTILAYER'; r.image_settings.color_depth='16'; r.image_settings.exr_codec='ZIPS'
     v=sc.view_layers[0].aovs.add(); v.name='hl'; v.type='VALUE'

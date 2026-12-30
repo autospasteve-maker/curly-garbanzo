@@ -1,9 +1,10 @@
 """assemble.py <work> <rawdir> <a> <b> <segment.mp4>: composite frames a..b and encode one segment."""
-import sys,json,hashlib,subprocess,bpy
+import os,sys,json,hashlib,subprocess,bpy
 from parts import *; from anim import Anim,E; from overlay import *
 work,raw,a,b,seg=sys.argv[1:6]; a,b=int(a),int(b); bpy.ops.wm.read_factory_settings(use_empty=True)
-cu=json.load(open(work+'/cues.json')); A=Anim(build(),cu); D=9   # dissolve length, frames
+cu=json.load(open(work+'/cues.json')); A=Anim(build(),cu); ST=int(os.environ.get('STEP','1')); D=9   # dissolve length, frames
 def get(f):
+    f-=f%ST                                   # drafts render every STEP-th frame
     o=A.state(f/30); k=hashlib.md5(repr((sorted(A.vis.items()),A.camera,A.sun)).encode()).hexdigest(); return o,k
 load=lambda k:(Image.open(f'{raw}/{k}.jpg'),Image.open(f'{raw}/{k}.png'))
 p=subprocess.Popen(['ffmpeg','-v','error','-y','-f','rawvideo','-pix_fmt','rgb24','-s','1920x1080','-r','30','-i','-','-c:v','libx264','-preset','medium','-crf','18','-pix_fmt','yuv420p','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-vf','scale=out_color_matrix=bt709:out_range=tv','-threads','1','-video_track_timescale','30000',seg],stdin=subprocess.PIPE)
@@ -11,7 +12,7 @@ prev={}; last=None
 for f in range(a,b+1):
     o,k=get(f); st=math.ceil(o['shot_start']*30-1e-6); cap=caption_at(cu['caps'],f/30); base=None
     if o['shot']>0 and f<st+D:
-        if st not in prev: po,pk=get(st-1); prev[st]=grade(*load(pk),po)
+        if st not in prev: po,pk=get(st-ST); prev[st]=grade(*load(pk),po)
         base=(prev[st],E(f,st-1,st+D))
     sig=(k,json.dumps(o,sort_keys=True,default=str),cap) if base is None else None
     if sig is None or last is None or sig!=last[0]: buf=compose(*load(k),o,cap,base).tobytes()
